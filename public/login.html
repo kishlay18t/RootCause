@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sign in – RootCause</title>
+    <meta name="description" content="Sign in to your RootCause account to manage and conduct bug investigations." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/css/tokens.css" />
+    <link rel="stylesheet" href="/css/base.css" />
+    <link rel="stylesheet" href="/css/components.css" />
+</head>
+<body class="auth-page">
+
+    <header id="site-header"></header>
+
+    <main class="auth-main">
+        <div class="auth-card">
+            <div class="auth-header">
+                <h1>Sign in</h1>
+                <p>Enter your details to continue your investigations.</p>
+            </div>
+
+            <!-- General / server alert banner -->
+            <div id="login-alert" class="auth-alert hidden" role="alert" aria-live="polite">
+                <span id="login-alert-msg"></span>
+            </div>
+
+            <form id="login-form" novalidate>
+                <!-- Username field with visible label and inline error -->
+                <div class="form-group">
+                    <label class="form-label" for="username">Username</label>
+                    <input
+                        id="username"
+                        name="username"
+                        type="text"
+                        class="form-input"
+                        autocomplete="username"
+                        required
+                        autofocus
+                        aria-describedby="username-error"
+                    />
+                    <div id="username-error" class="form-error" role="alert" style="display:none;"></div>
+                </div>
+
+                <!-- Password field with visible label, toggle, and inline error -->
+                <div class="form-group">
+                    <label class="form-label" for="password">Password</label>
+                    <div class="password-wrapper">
+                        <input
+                            id="password"
+                            name="password"
+                            type="password"
+                            class="form-input"
+                            autocomplete="current-password"
+                            required
+                            aria-describedby="password-error"
+                        />
+                        <button type="button" class="password-toggle" id="password-toggle" aria-label="Show password">Show</button>
+                    </div>
+                    <div id="password-error" class="form-error" role="alert" style="display:none;"></div>
+                </div>
+
+                <button type="submit" class="btn btn-primary" id="login-btn" style="width:100%; margin-top:8px;">
+                    Sign in
+                </button>
+            </form>
+
+            <!-- Links under form per design brief section 4.2 -->
+            <div class="auth-footer-nav">
+                <p>
+                    New here? <a href="/register.html">Create an account</a>
+                </p>
+                <p>
+                    <button type="button" class="btn-sample-link" id="explore-sample-btn">Or explore a sample investigation without signing up</button>
+                </p>
+            </div>
+        </div>
+    </main>
+
+    <footer id="site-footer"></footer>
+
+    <script type="module">
+        import { initLayout } from '/js/layout.js';
+        import { apiPost } from '/js/api.js';
+
+        initLayout({ activeNav: '' });
+
+        // Redirect away if already authenticated
+        try {
+            if (localStorage.getItem('rc_token')) {
+                window.location.replace('/bugs.html');
+            }
+        } catch (e) {}
+
+
+        // Show / Hide password toggle
+        const pwdInput = document.getElementById('password');
+        const pwdToggle = document.getElementById('password-toggle');
+        pwdToggle.addEventListener('click', () => {
+            const isPassword = pwdInput.type === 'password';
+            pwdInput.type = isPassword ? 'text' : 'password';
+            pwdToggle.textContent = isPassword ? 'Hide' : 'Show';
+            pwdToggle.setAttribute('aria-label', isPassword ? 'Hide password' : 'Show password');
+        });
+
+        // Form submission & inline error management
+        const form = document.getElementById('login-form');
+        const loginBtn = document.getElementById('login-btn');
+        const alertBox = document.getElementById('login-alert');
+        const alertMsg = document.getElementById('login-alert-msg');
+        const usernameInput = document.getElementById('username');
+        const usernameErr = document.getElementById('username-error');
+        const passwordErr = document.getElementById('password-error');
+
+        function clearErrors() {
+            alertBox.classList.add('hidden');
+            alertBox.style.background = '';
+            alertBox.style.borderColor = '';
+            alertBox.style.color = '';
+            usernameErr.style.display = 'none';
+            usernameErr.textContent = '';
+            usernameInput.classList.remove('is-invalid');
+            usernameInput.removeAttribute('aria-invalid');
+            passwordErr.style.display = 'none';
+            passwordErr.textContent = '';
+            pwdInput.classList.remove('is-invalid');
+            pwdInput.removeAttribute('aria-invalid');
+        }
+
+        usernameInput.addEventListener('input', () => {
+            if (usernameInput.classList.contains('is-invalid')) {
+                usernameErr.style.display = 'none';
+                usernameInput.classList.remove('is-invalid');
+                usernameInput.removeAttribute('aria-invalid');
+            }
+        });
+
+        pwdInput.addEventListener('input', () => {
+            if (pwdInput.classList.contains('is-invalid')) {
+                passwordErr.style.display = 'none';
+                pwdInput.classList.remove('is-invalid');
+                pwdInput.removeAttribute('aria-invalid');
+            }
+        });
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            clearErrors();
+
+            const username = usernameInput.value.trim();
+            const password = pwdInput.value;
+
+            let hasError = false;
+            if (!username) {
+                usernameErr.textContent = 'Enter your username to sign in.';
+                usernameErr.style.display = 'block';
+                usernameInput.classList.add('is-invalid');
+                usernameInput.setAttribute('aria-invalid', 'true');
+                hasError = true;
+            }
+            if (!password) {
+                passwordErr.textContent = 'Enter your password to sign in.';
+                passwordErr.style.display = 'block';
+                pwdInput.classList.add('is-invalid');
+                pwdInput.setAttribute('aria-invalid', 'true');
+                hasError = true;
+            }
+            if (hasError) return;
+
+            loginBtn.disabled = true;
+            loginBtn.textContent = 'Signing in…';
+
+            try {
+                const data = await apiPost('/api/auth/login', null, { username, password });
+                try {
+                    localStorage.setItem('rc_token', data.token);
+                    localStorage.setItem('rc_user', JSON.stringify(data.user));
+                } catch (err) {}
+                window.location.replace('/bugs.html');
+            } catch (err) {
+                alertBox.style.background = 'var(--ruled-tint)';
+                alertBox.style.borderColor = 'rgba(166, 61, 50, 0.3)';
+                alertBox.style.color = 'var(--ruled-out)';
+                alertMsg.textContent = err.status === 401
+                    ? 'Incorrect username or password. Check your details and try again.'
+                    : (err.message || 'Unable to sign in. Check your connection or try again.');
+                alertBox.classList.remove('hidden');
+            } finally {
+                loginBtn.disabled = false;
+                loginBtn.textContent = 'Sign in';
+            }
+        });
+
+        // ─── Demo Sample Exploration Handler ───────────────────────────
+        const sampleBtn = document.getElementById('explore-sample-btn');
+        sampleBtn.addEventListener('click', async () => {
+            sampleBtn.disabled = true;
+            sampleBtn.textContent = 'Loading sample…';
+
+            try {
+                const data = await apiPost('/api/auth/demo');
+                try {
+                    localStorage.setItem('rc_token', data.token);
+                    localStorage.setItem('rc_user', JSON.stringify(data.user));
+                } catch (e) {}
+                window.location.href = data.bugId ? `/investigate.html?id=${data.bugId}` : '/bugs.html';
+            } catch (err) {
+                window.location.href = '/index.html#sample';
+            } finally {
+                sampleBtn.disabled = false;
+                sampleBtn.textContent = 'Or explore a sample investigation without signing up';
+            }
+        });
+    </script>
+</body>
+</html>

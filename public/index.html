@@ -1,0 +1,711 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RootCause – Debug by Testing Ideas, Not by Guessing</title>
+    <meta name="description" content="RootCause helps developers write structured bug reports, test ideas with evidence, and build a lasting case memory." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/css/tokens.css" />
+    <link rel="stylesheet" href="/css/base.css" />
+    <link rel="stylesheet" href="/css/components.css" />
+    <style>
+        /* ─── Hero Section ─────────────────────────────────────────────────── */
+        .hero-section {
+            padding: 64px 24px 80px;
+            max-width: 1200px;
+            margin: 0 auto;
+            overflow-x: hidden;
+        }
+
+        .hero-grid {
+            display: grid;
+            grid-template-columns: 1.15fr 1fr;
+            gap: 56px;
+            align-items: center;
+            min-width: 0;
+            width: 100%;
+        }
+
+        .hero-content,
+        .hero-tree-panel {
+            min-width: 0;
+            width: 100%;
+        }
+
+        .hero-content h1 {
+            font-size: var(--text-hero);
+            line-height: var(--leading-hero);
+            margin-bottom: 20px;
+            letter-spacing: -0.5px;
+            color: var(--spruce);
+        }
+
+        .hero-lead {
+            font-size: var(--text-md);
+            line-height: 1.5;
+            color: var(--ink-muted);
+            margin-bottom: 32px;
+            max-width: 520px;
+        }
+
+        .hero-actions {
+            display: flex;
+            gap: 16px;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+
+        @media (max-width: 900px) {
+            .hero-section {
+                padding: 36px 16px 48px;
+                overflow-x: hidden;
+            }
+            .hero-grid {
+                grid-template-columns: 1fr;
+                gap: 36px;
+            }
+            .hero-actions {
+                flex-direction: column;
+                align-items: stretch;
+            }
+            .hero-actions .btn {
+                width: 100%;
+                text-align: center;
+            }
+            .hero-tree-panel {
+                padding: 16px;
+            }
+            .tree-subgroup {
+                margin-left: 12px;
+                padding-left: 12px;
+            }
+            .tree-item::before {
+                left: -12px;
+                width: 12px;
+            }
+            .tree-node {
+                padding: 8px 10px;
+            }
+            .tree-node-title {
+                font-size: 14.5px;
+            }
+            .tree-node .status-chip {
+                padding: 3px 8px;
+                font-size: 13px;
+            }
+        }
+
+        /* ─── Hero Tree Simulation ─────────────────────────────────────────── */
+        .hero-tree-panel {
+            background: var(--surface);
+            border: 1px solid var(--line);
+            border-radius: var(--radius-panel);
+            padding: 24px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .hero-tree-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 1px solid var(--line);
+            padding-bottom: 12px;
+            margin-bottom: 20px;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .hero-tree-title {
+            font-size: var(--text-sm);
+            font-weight: 700;
+            color: var(--ink);
+        }
+
+        .hero-tree-badge {
+            font-size: var(--text-xs);
+            color: var(--ink-muted);
+        }
+
+        .tree-container {
+            display: flex;
+            flex-direction: column;
+            font-size: var(--text-xs);
+        }
+
+        .tree-node {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            padding: 10px 14px;
+            background: var(--surface);
+            border: 1px solid var(--line);
+            border-radius: var(--radius-node);
+            gap: 6px 8px;
+            transition: all 300ms ease;
+            box-sizing: border-box;
+            min-width: 0;
+        }
+
+        .tree-node-title {
+            font-weight: 700;
+            color: var(--ink);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            min-width: 0;
+            flex: 1 1 auto;
+        }
+
+        .tree-node-title span {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        /* ── Elbow connector tree structure ──────────────────────── */
+        .tree-subgroup {
+            position: relative;
+            margin-left: 20px;
+            padding-left: 18px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* Vertical trunk line */
+        .tree-subgroup::before {
+            content: "";
+            position: absolute;
+            left: 0;
+            top: 0;
+            bottom: 0;
+            width: 1.5px;
+            background: var(--line);
+        }
+
+        /* Each child item with L-shaped elbow */
+        .tree-item {
+            position: relative;
+            padding-top: 10px;
+        }
+
+        .tree-item::before {
+            content: "";
+            position: absolute;
+            left: -18px;
+            top: calc(10px + 50%);
+            width: 18px;
+            height: 0;
+            border-bottom: 1.5px solid var(--line);
+        }
+
+        /* Trim the trunk at the last child */
+        .tree-item:last-child .tree-subgroup::before {
+            display: none;
+        }
+
+        .tree-subgroup > .tree-item:last-child::after {
+            content: "";
+            position: absolute;
+            left: -18px;
+            top: calc(10px + 50%);
+            bottom: 0;
+            width: 2px;
+            background: var(--ground);
+        }
+
+        /* Node States in Animation */
+        .node-neutral {
+            background: var(--surface);
+            border-color: var(--line);
+        }
+
+        .node-likely {
+            background: var(--likely-tint);
+            border-color: rgba(46, 125, 79, 0.4);
+        }
+
+        .node-ruled {
+            background: var(--ruled-tint);
+            border-color: rgba(166, 61, 50, 0.35);
+            border-style: dashed;
+            opacity: 0.85;
+        }
+
+        .node-root {
+            background: var(--root-tint);
+            border: 2px solid var(--root);
+        }
+
+        .hero-tree-footer {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-top: 20px;
+            padding-top: 14px;
+            border-top: 1px solid var(--line);
+        }
+
+        /* ─── How it Works (Numbered 4-Step Sequence) ──────────────────────── */
+        .sequence-section {
+            background: var(--surface);
+            border-top: 1px solid var(--line);
+            border-bottom: 1px solid var(--line);
+            padding: 80px 24px;
+        }
+
+        .section-container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        .section-heading {
+            font-size: var(--text-xl);
+            margin-bottom: 48px;
+            color: var(--spruce);
+        }
+
+        .sequence-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 32px;
+            position: relative;
+        }
+
+        /* Connecting line across the 4 steps */
+        .sequence-grid::before {
+            content: "";
+            position: absolute;
+            top: 22px;
+            left: 36px;
+            right: 36px;
+            height: 2px;
+            background: var(--line);
+            z-index: 1;
+        }
+
+        @media (max-width: 900px) {
+            .sequence-grid {
+                grid-template-columns: 1fr;
+                gap: 32px;
+            }
+            .sequence-grid::before {
+                display: none;
+            }
+        }
+
+        .sequence-step {
+            position: relative;
+            z-index: 2;
+        }
+
+        .step-marker {
+            width: 44px;
+            height: 44px;
+            background: var(--surface);
+            border: 2px solid var(--spruce);
+            border-radius: var(--radius-pill);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: var(--font-serif);
+            font-size: var(--text-md);
+            font-weight: 700;
+            color: var(--spruce);
+            margin-bottom: 18px;
+        }
+
+        .step-title {
+            font-family: var(--font-serif);
+            font-size: var(--text-md);
+            font-weight: 600;
+            color: var(--spruce);
+            margin-bottom: 8px;
+        }
+
+        .step-desc {
+            font-size: var(--text-xs);
+            color: var(--ink-muted);
+            line-height: 1.6;
+            margin: 0;
+        }
+
+        /* ─── Research Foundations (Definition List) ───────────────────────── */
+        .research-section {
+            padding: 80px 24px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        .research-list {
+            margin: 0;
+            padding: 0;
+        }
+
+        .research-row {
+            display: grid;
+            grid-template-columns: 240px 1fr;
+            gap: 40px;
+            padding: 32px 0;
+            border-bottom: 1px solid var(--line);
+        }
+
+        .research-row:first-child {
+            border-top: 1px solid var(--line);
+        }
+
+        @media (max-width: 768px) {
+            .research-row {
+                grid-template-columns: 1fr;
+                gap: 12px;
+            }
+        }
+
+        .research-term {
+            font-family: var(--font-serif);
+            font-size: var(--text-md);
+            font-weight: 600;
+            color: var(--spruce);
+        }
+
+        .research-def {
+            margin: 0;
+            font-size: var(--text-base);
+            color: var(--ink);
+            line-height: 1.6;
+        }
+
+        .research-citation {
+            margin-top: 8px;
+            font-size: var(--text-xs);
+            color: var(--ink-muted);
+            font-style: normal;
+        }
+
+        /* ─── Responsive Breakpoints ───────────────────────────────────────── */
+        @media (max-width: 960px) {
+            .hero-grid {
+                grid-template-columns: 1fr;
+                gap: 40px;
+            }
+            .hero-section {
+                padding: 40px 20px 60px;
+            }
+        }
+
+        @media (max-width: 600px) {
+            .hero-section {
+                padding: 24px 12px 40px;
+            }
+            .hero-content h1 {
+                font-size: 32px;
+                line-height: 1.2;
+            }
+            .hero-lead {
+                font-size: var(--text-base);
+                margin-bottom: 24px;
+            }
+            .hero-actions {
+                flex-direction: column;
+                align-items: stretch;
+            }
+            .hero-actions .btn {
+                width: 100%;
+            }
+            .hero-tree-panel {
+                padding: 16px 12px;
+            }
+            .tree-node {
+                padding: 8px 10px;
+                gap: 4px 6px;
+            }
+            .tree-node-title {
+                font-size: 13.5px;
+            }
+            .tree-node .status-chip {
+                padding: 2px 8px;
+                font-size: 11.5px;
+                gap: 4px;
+            }
+            .tree-subgroup {
+                margin-left: 8px;
+                padding-left: 10px;
+            }
+            .tree-item::before {
+                left: -10px;
+                width: 10px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <header id="site-header"></header>
+
+    <main>
+        <!-- ─── Hero Section ─────────────────────────────────────────── -->
+        <section class="hero-section" aria-label="Introduction">
+            <div class="hero-grid">
+                <div class="hero-content">
+                    <h1>Debug by testing ideas, not by guessing.</h1>
+                    <p class="hero-lead">
+                        RootCause helps you write down what might be wrong, test each idea with evidence, and keep the whole investigation so the next similar bug is easier to solve.
+                    </p>
+                    <div class="hero-actions">
+                        <a href="/register.html" class="btn btn-primary">Start an investigation</a>
+                        <button type="button" class="btn btn-secondary" id="explore-sample-btn">Explore a sample investigation</button>
+                    </div>
+                </div>
+
+                <!-- Hero Tree Orchestrated Simulation -->
+                <div class="hero-tree-panel" aria-label="Sample investigation hypothesis tree">
+                    <div class="hero-tree-header">
+                        <div>
+                            <span class="hero-tree-badge">Sample investigation</span>
+                            <div class="hero-tree-title">Bug: Saving a new order fails</div>
+                        </div>
+                        <code>Error 23503</code>
+                    </div>
+
+                    <div class="tree-container" id="hero-tree-nodes">
+                        <!-- Root node: Database issue -->
+                        <div class="tree-node node-neutral" id="node-db">
+                            <span class="tree-node-title">Database issue</span>
+                            <span class="status-chip status-open" id="badge-db"><span class="chip-icon" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 12 12" fill="none"><circle cx="6" cy="6" r="4.5" stroke="currentColor" stroke-width="1.5"/></svg></span> Not tested yet</span>
+                        </div>
+
+                        <!-- Children of Database issue -->
+                        <div class="tree-subgroup">
+                            <!-- Constraint violation branch -->
+                            <div class="tree-item">
+                                <div class="tree-node node-neutral" id="node-constraint">
+                                    <span class="tree-node-title">Constraint violation</span>
+                                    <span class="status-chip status-open" id="badge-constraint"><span class="chip-icon" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 12 12" fill="none"><circle cx="6" cy="6" r="4.5" stroke="currentColor" stroke-width="1.5"/></svg></span> Not tested yet</span>
+                                </div>
+
+                                <!-- Children of Constraint violation -->
+                                <div class="tree-subgroup">
+                                    <div class="tree-item">
+                                        <div class="tree-node node-neutral" id="node-fk">
+                                            <span class="tree-node-title">Foreign key violation</span>
+                                            <span class="status-chip status-open" id="badge-fk"><span class="chip-icon" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 12 12" fill="none"><circle cx="6" cy="6" r="4.5" stroke="currentColor" stroke-width="1.5"/></svg></span> Not tested yet</span>
+                                        </div>
+                                    </div>
+                                    <div class="tree-item">
+                                        <div class="tree-node node-neutral" id="node-uniq">
+                                            <span class="tree-node-title">Unique violation</span>
+                                            <span class="status-chip status-open" id="badge-uniq"><span class="chip-icon" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 12 12" fill="none"><circle cx="6" cy="6" r="4.5" stroke="currentColor" stroke-width="1.5"/></svg></span> Not tested yet</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Connection failure (sibling of Constraint violation) -->
+                            <div class="tree-item">
+                                <div class="tree-node node-neutral" id="node-conn">
+                                    <span class="tree-node-title">Connection failure</span>
+                                    <span class="status-chip status-open" id="badge-conn"><span class="chip-icon" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 12 12" fill="none"><circle cx="6" cy="6" r="4.5" stroke="currentColor" stroke-width="1.5"/></svg></span> Not tested yet</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="hero-tree-footer">
+                        <span style="font-size:var(--text-xs); color:var(--ink-muted);" id="sim-status">Start with the ideas that fit the error.</span>
+                        <button type="button" class="btn btn-secondary btn-sm" id="replay-btn">Replay</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ─── How it works (Numbered 4-Step Sequence) ──────────────── -->
+        <section class="sequence-section" id="how-it-works" aria-labelledby="how-it-works-heading">
+            <div class="section-container">
+                <h2 id="how-it-works-heading" class="section-heading">How it works</h2>
+                <div class="sequence-grid">
+                    <div class="sequence-step">
+                        <div class="step-marker" aria-hidden="true">1</div>
+                        <h3 class="step-title">Report the bug</h3>
+                        <p class="step-desc">
+                            Describe what happened, what you expected, and any error message or code. A clear report is the best starting point.
+                        </p>
+                    </div>
+
+                    <div class="sequence-step">
+                        <div class="step-marker" aria-hidden="true">2</div>
+                        <h3 class="step-title">Pick ideas to test</h3>
+                        <p class="step-desc">
+                            RootCause suggests likely causes and shows the reason for each one. You can add your own ideas too.
+                        </p>
+                    </div>
+
+                    <div class="sequence-step">
+                        <div class="step-marker" aria-hidden="true">3</div>
+                        <h3 class="step-title">Weigh the evidence</h3>
+                        <p class="step-desc">
+                            Record what you tried and what you found. Mark each idea as likely, ruled out, or unclear, and look deeper into the likely ones.
+                        </p>
+                    </div>
+
+                    <div class="sequence-step">
+                        <div class="step-marker" aria-hidden="true">4</div>
+                        <h3 class="step-title">Save the case</h3>
+                        <p class="step-desc">
+                            When you find the root cause, record the fix. The whole investigation is kept for next time.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ─── Why investigate this way (Research Foundations) ──────── -->
+        <section class="research-section" id="research" aria-labelledby="research-heading">
+            <div class="section-container">
+                <h2 id="research-heading" class="section-heading">Why investigate this way</h2>
+
+                <dl class="research-list">
+                    <div class="research-row">
+                        <dt class="research-term">Start with ideas</dt>
+                        <dd class="research-def">
+                            Research on how developers debug found that having a correct hypothesis early strongly predicts success, and that developers usually consider very few.
+                            <div class="research-citation">(Alaboudi and LaToza, ICSE 2020)</div>
+                        </dd>
+                    </div>
+
+                    <div class="research-row">
+                        <dt class="research-term">Write complete reports</dt>
+                        <dd class="research-def">
+                            A study of issues from 250 popular GitHub projects found that more than 70% of bug reports were missing important details such as reproduction steps or error information.
+                            <div class="research-citation">(Soltani, Hermans and Back, 2020)</div>
+                        </dd>
+                    </div>
+
+                    <div class="research-row">
+                        <dt class="research-term">Reuse past cases</dt>
+                        <dd class="research-def">
+                            Case-based reasoning solves new problems by retrieving earlier solved ones and adapting them.
+                            <div class="research-citation">(de Mántaras et al., 2005)</div>
+                        </dd>
+                    </div>
+                </dl>
+            </div>
+        </section>
+    </main>
+
+    <footer id="site-footer"></footer>
+
+    <script type="module">
+        import { initLayout } from '/js/layout.js';
+        import { apiPost, STATUS_SVGS } from '/js/api.js';
+
+        initLayout({ activeNav: 'how' });
+
+        // Status chip templates using identical SVG icons
+        const chipHtml = {
+            open: (id) => `<span class="status-chip status-open" id="${id}">${STATUS_SVGS.OPEN} Not tested yet</span>`,
+            likely: (id) => `<span class="status-chip status-likely" id="${id}">${STATUS_SVGS.LIKELY} Looks likely</span>`,
+            ruled: (id) => `<span class="status-chip status-ruled-out" id="${id}">${STATUS_SVGS.RULED_OUT} Ruled out</span>`,
+            root: (id) => `<span class="status-chip status-root" id="${id}">${STATUS_SVGS.ROOT} Root cause</span>`
+        };
+
+        // ─── Hero Tree Animation Timeline (~4 seconds) ───────────────
+        let animationTimers = [];
+
+        function setNodeState(nodeId, badgeId, nodeClass, badgeHtml) {
+            const node = document.getElementById(nodeId);
+            const badge = document.getElementById(badgeId);
+            if (!node || !badge) return;
+
+            // Keep only tree-node class + state class
+            node.className = `tree-node ${nodeClass}`;
+            badge.outerHTML = badgeHtml;
+        }
+
+        function resetTree() {
+            animationTimers.forEach(t => clearTimeout(t));
+            animationTimers = [];
+
+            setNodeState('node-db', 'badge-db', 'node-neutral', chipHtml.open('badge-db'));
+            setNodeState('node-constraint', 'badge-constraint', 'node-neutral', chipHtml.open('badge-constraint'));
+            setNodeState('node-fk', 'badge-fk', 'node-neutral', chipHtml.open('badge-fk'));
+            setNodeState('node-uniq', 'badge-uniq', 'node-neutral', chipHtml.open('badge-uniq'));
+            setNodeState('node-conn', 'badge-conn', 'node-neutral', chipHtml.open('badge-conn'));
+
+            const statusEl = document.getElementById('sim-status');
+            if (statusEl) statusEl.textContent = 'Start with the ideas that fit the error.';
+        }
+
+        function showFinalState() {
+            setNodeState('node-db', 'badge-db', 'node-likely', chipHtml.likely('badge-db'));
+            setNodeState('node-constraint', 'badge-constraint', 'node-likely', chipHtml.likely('badge-constraint'));
+            setNodeState('node-conn', 'badge-conn', 'node-ruled', chipHtml.ruled('badge-conn'));
+            setNodeState('node-uniq', 'badge-uniq', 'node-ruled', chipHtml.ruled('badge-uniq'));
+            setNodeState('node-fk', 'badge-fk', 'node-root', chipHtml.root('badge-fk'));
+
+            const statusEl = document.getElementById('sim-status');
+            if (statusEl) statusEl.textContent = 'Root cause found: the form sent customer 0, which does not exist.';
+        }
+
+        function runTreeAnimation() {
+            resetTree();
+
+            // Respect prefers-reduced-motion
+            if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                showFinalState();
+                return;
+            }
+
+            // Step 1 (~1.0s): Top-level branches tested; Database issue and Constraint violation look likely
+            animationTimers.push(setTimeout(() => {
+                setNodeState('node-db', 'badge-db', 'node-likely', chipHtml.likely('badge-db'));
+                setNodeState('node-constraint', 'badge-constraint', 'node-likely', chipHtml.likely('badge-constraint'));
+                const s1 = document.getElementById('sim-status');
+                if (s1) s1.textContent = 'Rule out what does not fit.';
+            }, 1000));
+
+            // Step 2 (~2.2s): Connection failure and Unique violation are ruled out by evidence
+            animationTimers.push(setTimeout(() => {
+                setNodeState('node-conn', 'badge-conn', 'node-ruled', chipHtml.ruled('badge-conn'));
+                setNodeState('node-uniq', 'badge-uniq', 'node-ruled', chipHtml.ruled('badge-uniq'));
+            }, 2200));
+
+            // Step 3 (~3.5s): Foreign key violation is verified and marked root cause (gold)
+            animationTimers.push(setTimeout(() => {
+                setNodeState('node-fk', 'badge-fk', 'node-root', chipHtml.root('badge-fk'));
+                const statusEl = document.getElementById('sim-status');
+                if (statusEl) statusEl.textContent = 'Root cause found: the form sent customer 0, which does not exist.';
+            }, 3500));
+        }
+
+        document.getElementById('replay-btn').addEventListener('click', runTreeAnimation);
+
+        // Run animation once on page load per design brief
+        runTreeAnimation();
+
+        // ─── Demo Sample Exploration Button ───────────────────────────
+        const sampleBtn = document.getElementById('explore-sample-btn');
+        sampleBtn.addEventListener('click', async () => {
+            sampleBtn.disabled = true;
+            sampleBtn.textContent = 'Loading sample…';
+
+            try {
+                // Try to login via demo endpoint if available
+                const data = await apiPost('/api/auth/demo');
+                try {
+                    localStorage.setItem('rc_token', data.token);
+                    localStorage.setItem('rc_user', JSON.stringify(data.user));
+                } catch (e) {}
+                window.location.href = data.bugId ? `/investigate.html?id=${data.bugId}` : '/bugs.html';
+            } catch (err) {
+                // If demo endpoint not enabled yet (Step 4), redirect to login with sample message
+                window.location.href = '/login.html';
+            } finally {
+                sampleBtn.disabled = false;
+                sampleBtn.textContent = 'Explore a sample investigation';
+            }
+        });
+    </script>
+</body>
+</html>

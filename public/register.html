@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Create an account – RootCause</title>
+    <meta name="description" content="Create a RootCause account to start your structured, hypothesis-driven bug investigations." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/css/tokens.css" />
+    <link rel="stylesheet" href="/css/base.css" />
+    <link rel="stylesheet" href="/css/components.css" />
+</head>
+<body class="auth-page">
+
+    <header id="site-header"></header>
+
+    <main class="auth-main">
+        <div class="auth-card">
+            <div class="auth-header">
+                <h1>Create an account</h1>
+                <p>Start recording your bug investigations with a tree of ideas and evidence.</p>
+            </div>
+
+            <!-- General / server alert banner -->
+            <div id="reg-alert" class="auth-alert hidden" role="alert" aria-live="polite">
+                <span id="reg-alert-msg"></span>
+            </div>
+
+            <form id="register-form" novalidate>
+                <!-- Username field with visible label and inline error -->
+                <div class="form-group">
+                    <label class="form-label" for="reg-username">Username</label>
+                    <input
+                        id="reg-username"
+                        name="username"
+                        type="text"
+                        class="form-input"
+                        autocomplete="username"
+                        required
+                        autofocus
+                        aria-describedby="reg-username-error"
+                    />
+                    <div id="reg-username-error" class="form-error" role="alert" style="display:none;"></div>
+                </div>
+
+                <!-- Email field with visible label and inline error -->
+                <div class="form-group">
+                    <label class="form-label" for="reg-email">Email</label>
+                    <input
+                        id="reg-email"
+                        name="email"
+                        type="email"
+                        class="form-input"
+                        autocomplete="email"
+                        required
+                        aria-describedby="reg-email-error"
+                    />
+                    <div id="reg-email-error" class="form-error" role="alert" style="display:none;"></div>
+                </div>
+
+                <!-- Password field with visible label, password rule stated before typing, toggle, and inline error -->
+                <div class="form-group">
+                    <label class="form-label" for="reg-password">Password</label>
+                    <p class="form-hint" id="reg-password-hint">At least 8 characters</p>
+                    <div class="password-wrapper">
+                        <input
+                            id="reg-password"
+                            name="password"
+                            type="password"
+                            class="form-input"
+                            autocomplete="new-password"
+                            required
+                            aria-describedby="reg-password-hint reg-password-error"
+                        />
+                        <button type="button" class="password-toggle" id="reg-password-toggle" aria-label="Show password">Show</button>
+                    </div>
+                    <div id="reg-password-error" class="form-error" role="alert" style="display:none;"></div>
+                </div>
+
+                <button type="submit" class="btn btn-primary" id="reg-btn" style="width:100%; margin-top:8px;">
+                    Create account
+                </button>
+            </form>
+
+            <!-- Links under form per design brief section 4.2 -->
+            <div class="auth-footer-nav">
+                <p>
+                    Already registered? <a href="/login.html">Sign in</a>
+                </p>
+                <p>
+                    <button type="button" class="btn-sample-link" id="explore-sample-btn">Or explore a sample investigation without signing up</button>
+                </p>
+            </div>
+        </div>
+    </main>
+
+    <footer id="site-footer"></footer>
+
+    <script type="module">
+        import { initLayout } from '/js/layout.js';
+        import { apiPost } from '/js/api.js';
+
+        initLayout({ activeNav: '' });
+
+        // Redirect away if already authenticated
+        try {
+            if (localStorage.getItem('rc_token')) {
+                window.location.replace('/bugs.html');
+            }
+        } catch (e) {}
+
+        // Show / Hide password toggle
+        const pwdInput = document.getElementById('reg-password');
+        const pwdToggle = document.getElementById('reg-password-toggle');
+        pwdToggle.addEventListener('click', () => {
+            const isPassword = pwdInput.type === 'password';
+            pwdInput.type = isPassword ? 'text' : 'password';
+            pwdToggle.textContent = isPassword ? 'Hide' : 'Show';
+            pwdToggle.setAttribute('aria-label', isPassword ? 'Hide password' : 'Show password');
+        });
+
+        // Form fields and inline error references
+        const form = document.getElementById('register-form');
+        const regBtn = document.getElementById('reg-btn');
+        const alertBox = document.getElementById('reg-alert');
+        const alertMsg = document.getElementById('reg-alert-msg');
+        const usernameInput = document.getElementById('reg-username');
+        const emailInput = document.getElementById('reg-email');
+        const usernameErr = document.getElementById('reg-username-error');
+        const emailErr = document.getElementById('reg-email-error');
+        const passwordErr = document.getElementById('reg-password-error');
+
+        function clearErrors() {
+            alertBox.classList.add('hidden');
+            usernameErr.style.display = 'none';
+            usernameErr.textContent = '';
+            usernameInput.classList.remove('is-invalid');
+            usernameInput.removeAttribute('aria-invalid');
+
+            emailErr.style.display = 'none';
+            emailErr.textContent = '';
+            emailInput.classList.remove('is-invalid');
+            emailInput.removeAttribute('aria-invalid');
+
+            passwordErr.style.display = 'none';
+            passwordErr.textContent = '';
+            pwdInput.classList.remove('is-invalid');
+            pwdInput.removeAttribute('aria-invalid');
+        }
+
+        // Clear error on input
+        usernameInput.addEventListener('input', () => {
+            if (usernameInput.classList.contains('is-invalid')) {
+                usernameErr.style.display = 'none';
+                usernameInput.classList.remove('is-invalid');
+                usernameInput.removeAttribute('aria-invalid');
+            }
+        });
+
+        emailInput.addEventListener('input', () => {
+            if (emailInput.classList.contains('is-invalid')) {
+                emailErr.style.display = 'none';
+                emailInput.classList.remove('is-invalid');
+                emailInput.removeAttribute('aria-invalid');
+            }
+        });
+
+        pwdInput.addEventListener('input', () => {
+            if (pwdInput.classList.contains('is-invalid')) {
+                passwordErr.style.display = 'none';
+                pwdInput.classList.remove('is-invalid');
+                pwdInput.removeAttribute('aria-invalid');
+            }
+        });
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            clearErrors();
+
+            const username = usernameInput.value.trim();
+            const email = emailInput.value.trim();
+            const password = pwdInput.value;
+
+            let hasError = false;
+
+            if (!username) {
+                usernameErr.textContent = 'Enter a username to create your account.';
+                usernameErr.style.display = 'block';
+                usernameInput.classList.add('is-invalid');
+                usernameInput.setAttribute('aria-invalid', 'true');
+                hasError = true;
+            }
+
+            if (!email || !email.includes('@')) {
+                emailErr.textContent = 'Enter a valid email address (e.g. name@example.com).';
+                emailErr.style.display = 'block';
+                emailInput.classList.add('is-invalid');
+                emailInput.setAttribute('aria-invalid', 'true');
+                hasError = true;
+            }
+
+            if (!password || password.length < 8) {
+                passwordErr.textContent = 'Password must be at least 8 characters. Add more characters to proceed.';
+                passwordErr.style.display = 'block';
+                pwdInput.classList.add('is-invalid');
+                pwdInput.setAttribute('aria-invalid', 'true');
+                hasError = true;
+            }
+
+            if (hasError) return;
+
+            regBtn.disabled = true;
+            regBtn.textContent = 'Creating account…';
+
+            try {
+                // Register the user
+                await apiPost('/api/auth/register', null, { username, email, password });
+
+                // Log in immediately to get JWT and session details
+                try {
+                    const loginData = await apiPost('/api/auth/login', null, { username, password });
+                    try {
+                        localStorage.setItem('rc_token', loginData.token);
+                        localStorage.setItem('rc_user', JSON.stringify(loginData.user));
+                        // Per design brief §4.2: After registering, go to dashboard with getting-started panel open
+                        localStorage.setItem('rc_getting_started_open', 'true');
+                    } catch (storageErr) {}
+                    window.location.replace('/bugs.html');
+                    return;
+                } catch (loginErr) {
+                    // Fall back to login page if auto-login fails
+                    window.location.replace('/login.html');
+                    return;
+                }
+            } catch (err) {
+                if (err.status === 409) {
+                    alertMsg.textContent = 'Username or email already exists. Choose a different username or sign in.';
+                } else {
+                    alertMsg.textContent = err.message || 'Unable to create account. Check your details and try again.';
+                }
+                alertBox.classList.remove('hidden');
+            } finally {
+                regBtn.disabled = false;
+                regBtn.textContent = 'Create account';
+            }
+        });
+
+        // ─── Demo Sample Exploration Handler ───────────────────────────
+        const sampleBtn = document.getElementById('explore-sample-btn');
+        sampleBtn.addEventListener('click', async () => {
+            sampleBtn.disabled = true;
+            sampleBtn.textContent = 'Loading sample…';
+
+            try {
+                const data = await apiPost('/api/auth/demo');
+                try {
+                    localStorage.setItem('rc_token', data.token);
+                    localStorage.setItem('rc_user', JSON.stringify(data.user));
+                } catch (e) {}
+                window.location.href = data.bugId ? `/investigate.html?id=${data.bugId}` : '/bugs.html';
+            } catch (err) {
+                window.location.href = '/index.html#sample';
+            } finally {
+                sampleBtn.disabled = false;
+                sampleBtn.textContent = 'Or explore a sample investigation without signing up';
+            }
+        });
+    </script>
+</body>
+</html>

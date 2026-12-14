@@ -1,0 +1,52 @@
+:root {
+    /* ─── Colour Palette (Section 2) ─────────────────────────────────── */
+    --ground:       #F3F5F2;  /* page background (cool, slightly green-grey) */
+    --surface:      #FFFFFF;  /* panels, forms, tables */
+    --ink:          #17242A;  /* body text */
+    --ink-muted:    #51606A;  /* secondary text */
+    --line:         #D3DAD6;  /* borders and dividers */
+    --spruce:       #14363F;  /* primary: header band, buttons, links */
+    --spruce-hover: #0E2830;
+    --spruce-tint:  #E3EDEC;  /* selected row, hover background */
+    --open:         #5B6B73;  --open-tint:    #E9EDEF;   /* not tested yet */
+    --likely:       #2E7D4F;  --likely-tint:  #E2F1E8;   /* looks likely */
+    --ruled-out:    #A63D32;  --ruled-tint:   #F6E4E1;   /* ruled out */
+    --unclear:      #4C5FA8;  --unclear-tint: #E5E8F5;   /* can't tell yet */
+    --root:         #E0A526;  --root-tint:    #FBF0D2;   /* root cause (gold; strictly reserved) */
+
+    /* ─── Typography (Section 2) ─────────────────────────────────────── */
+    --font-serif: 'Spectral', Georgia, 'Times New Roman', serif;
+    --font-sans:  'Atkinson Hyperlegible', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-mono:  ui-monospace, Consolas, "SFMono-Regular", Menlo, monospace;
+
+    /* Typographic Scale */
+    --text-xs:    14.5px; /* smallest allowed */
+    --text-sm:    15.5px;
+    --text-base:  17px;   /* base size */
+    --text-md:    21px;
+    --text-lg:    26px;
+    --text-xl:    33px;
+    --text-2xl:   41px;
+    --text-hero:  clamp(36px, 5vw, 52px);
+
+    /* Line Heights */
+    --leading-base: 1.6;
+    --leading-tight: 1.25;
+    --leading-hero: 1.15;
+
+    /* Reading Width */
+    --measure: 66ch;
+
+    /* ─── Geometry & Shapes (Section 2) ──────────────────────────────── */
+    --radius-panel:  4px;
+    --radius-input:  6px;
+    --radius-button: 6px;
+    --radius-modal:  8px;
+    --radius-node:   10px;
+    --radius-pill:   9999px;
+
+    /* Interactive Target & Focus Ring */
+    --min-target:   44px;
+    --focus-ring:   2px solid var(--spruce);
+    --focus-offset: 2px;
+}

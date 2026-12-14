@@ -1,0 +1,1527 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Investigate – RootCause</title>
+    <meta name="description" content="Hypothesis tree investigation view for a bug report in RootCause." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/css/tokens.css" />
+    <link rel="stylesheet" href="/css/base.css" />
+    <link rel="stylesheet" href="/css/components.css" />
+    <link rel="stylesheet" href="/css/investigate.css" />
+    <link rel="stylesheet" href="/css/workspace-canvas.css" />
+    <!-- Cytoscape.js — pinned to 3.30.4 (local vendor bundle with CDN fallback) -->
+    <script src="/js/cytoscape.min.js"></script>
+    <script>
+        if (!window.cytoscape) {
+            const cdnScript = document.createElement('script');
+            cdnScript.src = 'https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.30.4/cytoscape.min.js';
+            cdnScript.integrity = 'sha512-xpXUCbrkyJCwC5noJXZqec9rSXdRgFfDoL7Q9/pCPe54Y04OlqwPobMcNuA5NPJ7DRR51OIr6xcOH2wUspyKDQ==';
+            cdnScript.crossOrigin = 'anonymous';
+            document.head.appendChild(cdnScript);
+        }
+    </script>
+    <style>
+        /* ─── Layout ───────────────────────────────────────── */
+        .investigate-layout {
+            display: grid;
+            grid-template-columns: 1fr 380px;
+            grid-template-rows: auto 1fr;
+            height: calc(100vh - 49px); /* topbar = 49px */
+            overflow: hidden;
+        }
+
+        /* ─── Bug header bar ───────────────────────────────── */
+        .bug-header {
+            grid-column: 1 / -1;
+            padding: 16px 24px;
+            background: var(--bg-surface);
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            flex-wrap: wrap;
+        }
+
+        .bug-header-main { flex: 1; min-width: 0; }
+
+        .bug-header h1 {
+            font-size: 1.0625rem;
+            font-weight: 600;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            letter-spacing: -0.2px;
+        }
+
+        .bug-header-meta {
+            font-size: 0.8125rem;
+            color: var(--text-secondary);
+            display: flex;
+            gap: 12px;
+            flex-wrap: wrap;
+            align-items: center;
+            margin-top: 3px;
+        }
+
+        /* ─── Cytoscape canvas area ────────────────────────── */
+        #cy-container {
+            position: relative;
+            overflow: hidden;
+            background: var(--bg-base);
+        }
+
+        #cy {
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Empty state overlay */
+        .cy-empty {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            background: var(--bg-base);
+            padding: 24px;
+            z-index: 2;
+        }
+        .cy-empty.hidden { display: none !important; }
+
+        /* Canvas overlay controls */
+        .cy-controls {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .cy-btn {
+            width: 34px;
+            height: 34px;
+            background: var(--bg-surface);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            color: var(--text-primary);
+            font-size: 1.1rem;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: background var(--transition);
+        }
+        .cy-btn:hover { background: var(--bg-elevated); }
+
+        /* Add hypothesis floating button */
+        .cy-add-btn {
+            position: absolute;
+            top: 16px;
+            left: 16px;
+        }
+
+        /* Legend */
+        .cy-legend {
+            position: absolute;
+            top: 16px;
+            right: 16px;
+            background: var(--bg-surface);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 12px 14px;
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+        }
+
+        .cy-legend h4 {
+            font-size: 0.6875rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 8px;
+            color: var(--text-muted);
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            margin-bottom: 5px;
+        }
+
+        .legend-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            flex-shrink: 0;
+        }
+
+        /* ─── Right panel ──────────────────────────────────── */
+        .side-panel {
+            border-left: 1px solid var(--border);
+            background: var(--bg-surface);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        /* Tab bar */
+        .tabs {
+            display: flex;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .tab-btn {
+            flex: 1;
+            padding: 12px 6px;
+            font-size: 0.8125rem;
+            font-weight: 500;
+            color: var(--text-secondary);
+            background: none;
+            border: none;
+            border-bottom: 2px solid transparent;
+            cursor: pointer;
+            transition: color var(--transition), border-color var(--transition);
+            font-family: inherit;
+        }
+
+        .tab-btn.active {
+            color: var(--accent);
+            border-bottom-color: var(--accent);
+        }
+        .tab-btn:hover:not(.active) { color: var(--text-primary); }
+
+        /* Tab panes */
+        .tab-pane {
+            display: none;
+            flex: 1;
+            overflow-y: auto;
+            padding: 16px;
+        }
+        .tab-pane.active { display: block; }
+
+        /* Hypothesis detail card */
+        .hyp-detail {
+            background: var(--bg-elevated);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-md);
+            padding: 14px 16px;
+            margin-bottom: 14px;
+        }
+
+        .hyp-detail h3 {
+            font-size: 0.9375rem;
+            font-weight: 600;
+            margin-bottom: 6px;
+            line-height: 1.4;
+        }
+
+        .hyp-detail p {
+            font-size: 0.8125rem;
+            color: var(--text-secondary);
+            line-height: 1.5;
+        }
+
+        /* Evidence items */
+        .evidence-item {
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 10px 12px;
+            margin-bottom: 8px;
+            font-size: 0.8125rem;
+        }
+
+        .evidence-item .ev-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 4px;
+        }
+
+        .ev-kind {
+            font-size: 0.6875rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+            color: var(--text-muted);
+        }
+
+        .ev-outcome-supports { color: var(--green); }
+        .ev-outcome-refutes  { color: var(--red);   }
+        .ev-outcome-neutral  { color: var(--text-muted); }
+
+        /* Score meter */
+        .score-bar {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 0;
+            margin-bottom: 12px;
+        }
+
+        .score-bar .score-val {
+            font-size: 1.5rem;
+            font-weight: 700;
+            font-family: 'JetBrains Mono', monospace;
+            min-width: 40px;
+            text-align: center;
+        }
+
+        .score-track {
+            flex: 1;
+            height: 6px;
+            background: var(--border);
+            border-radius: 3px;
+            overflow: hidden;
+        }
+
+        .score-fill {
+            height: 100%;
+            border-radius: 3px;
+            transition: width 0.4s ease;
+        }
+
+        /* Steps */
+        .step-item {
+            border-left: 2px solid var(--border);
+            padding: 6px 0 6px 12px;
+            margin-bottom: 8px;
+            font-size: 0.8125rem;
+        }
+
+        .step-item .step-meta {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            margin-top: 3px;
+        }
+
+        /* Suggestion chips */
+        .suggestion-chip {
+            border: 1px solid var(--border);
+            border-radius: 20px;
+            padding: 6px 14px;
+            font-size: 0.8125rem;
+            cursor: pointer;
+            background: transparent;
+            color: var(--text-secondary);
+            font-family: inherit;
+            transition: background var(--transition), border-color var(--transition), color var(--transition);
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .suggestion-chip:hover {
+            background: var(--accent-dim);
+            border-color: var(--accent);
+            color: var(--accent);
+        }
+
+        .chip-score {
+            font-size: 0.6875rem;
+            font-weight: 600;
+            background: var(--bg-elevated);
+            padding: 1px 6px;
+            border-radius: 10px;
+        }
+
+        /* No selection placeholder */
+        .no-selection {
+            text-align: center;
+            padding: 48px 16px;
+            color: var(--text-muted);
+            font-size: 0.875rem;
+        }
+        .no-selection p { margin-top: 8px; }
+
+        /* Empty tabs */
+        .tab-empty {
+            text-align: center;
+            color: var(--text-muted);
+            font-size: 0.8125rem;
+            padding: 32px 0;
+        }
+
+        /* Status select */
+        .status-select-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 14px;
+            flex-wrap: wrap;
+        }
+
+        /* Step form */
+        .inline-form {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            padding: 12px;
+            background: var(--bg-elevated);
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--border);
+            margin-top: 12px;
+        }
+
+        @media (max-width: 900px) {
+            .investigate-layout {
+                grid-template-columns: 1fr;
+                grid-template-rows: auto minmax(300px,1fr) auto;
+                height: auto;
+                overflow: visible;
+            }
+            .side-panel {
+                border-left: none;
+                border-top: 1px solid var(--border);
+                height: 480px;
+            }
+        }
+    </style>
+    <!-- Loaded again after the legacy workspace rules so Phase 3 shell wins. -->
+    <link rel="stylesheet" href="/css/investigate.css" />
+    <link rel="stylesheet" href="/css/workspace-canvas.css" />
+</head>
+<body class="workspace-page">
+
+<header id="site-header"></header>
+
+<nav class="canvas-nav-pill" aria-label="Workspace navigation">
+    <a href="/bugs.html">Investigations</a>
+    <a href="/guide.html">User guide</a>
+    <button type="button" id="canvas-help-btn">Help</button>
+    <span id="canvas-user">Account</span>
+</nav>
+
+<div class="canvas-legend" aria-label="Idea status legend">
+    <span><strong>✓</strong> Looks likely</span><span><strong>×</strong> Ruled out</span><span><strong>○</strong> Not tested yet</span><span><strong>⚑</strong> Root cause</span>
+</div>
+<button type="button" class="fullscreen-exit-chip" id="fullscreen-exit-chip">Exit full screen</button>
+
+<div class="canvas-hint" id="canvas-hint">Select an idea and record what you found. Even a small observation counts.<button type="button" id="canvas-hint-dismiss">Hide</button></div>
+
+<div class="canvas-toolbar" role="toolbar" aria-label="Workspace tools">
+    <button type="button" class="toolbar-primary" id="toolbar-add-idea">Add an idea</button>
+    <button type="button" id="toolbar-suggestions">Suggestions <span class="toolbar-count" id="suggestion-count">0</span></button>
+    <button type="button" id="toolbar-activity">Activity</button>
+    <button type="button" id="toolbar-fit">Fit</button>
+    <button type="button" id="toolbar-zoom-out">Zoom out</button>
+    <button type="button" id="toolbar-zoom-in">Zoom in</button>
+    <button type="button" id="toolbar-outline">Outline</button>
+    <button type="button" id="toolbar-fullscreen">Full screen</button>
+</div>
+
+<div class="investigate-layout">
+
+    <!-- Bug Header -->
+    <header class="bug-header" id="bug-header">
+        <div class="bug-header-main">
+            <a href="/bugs.html" class="case-back-link">All investigations</a>
+            <h1 id="bug-title">Loading…</h1>
+            <div class="bug-header-meta" id="bug-meta"></div>
+        </div>
+        <div class="case-stage" id="bug-status-area"></div>
+        <button type="button" class="btn btn-ghost btn-sm case-tour-link" id="case-tour-btn">Help</button>
+    </header>
+
+    <section class="next-step-banner" id="next-step-banner" aria-label="Suggested next step">
+        <p id="next-step-message">Loading the next step for this investigation…</p>
+        <button type="button" id="dismiss-next-step-btn">Hide</button>
+    </section>
+
+    <!-- Cytoscape Graph -->
+    <section id="cy-container" aria-label="Hypothesis tree graph">
+        <h2 class="workspace-card-heading">Ideas to test</h2>
+        <div class="tree-view-switcher" role="group" aria-label="Idea view">
+            <button type="button" id="tree-view-btn" aria-pressed="true">Tree</button>
+            <button type="button" id="outline-view-btn" aria-pressed="false">Outline</button>
+        </div>
+        <div id="cy"></div>
+        <div id="tree-outline" class="tree-outline hidden" aria-label="Ideas outline"></div>
+
+        <div id="cy-empty" class="cy-empty hidden">
+            <div style="font-size:2.2rem; margin-bottom:12px; opacity:0.7;">🔍</div>
+            <h3 style="font-size:1.0625rem; font-weight:600; margin-bottom:6px;">No hypotheses yet</h3>
+            <p style="font-size:0.8125rem; color:var(--text-muted); max-width:320px; line-height:1.5; margin-bottom:16px;">
+                Start your investigation by adding an idea or selecting a recommendation from the <strong>Suggestions</strong> tab.
+            </p>
+            <button class="btn btn-primary" id="cy-empty-add-btn" style="font-size:0.8125rem; padding:8px 16px;">
+                Add your first idea
+            </button>
+        </div>
+
+        <div class="cy-add-btn">
+            <button id="add-hypothesis-btn" class="btn btn-primary" style="font-size:0.8125rem; padding:8px 14px;">
+                Add an idea
+            </button>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm map-expand-btn" id="map-expand-btn" aria-pressed="false">
+            Fullscreen map
+        </button>
+
+        <div class="cy-controls">
+            <button class="cy-btn" id="cy-fit" title="Fit graph">Fit</button>
+            <button class="cy-btn" id="cy-zoom-in" title="Zoom in">Zoom in</button>
+            <button class="cy-btn" id="cy-zoom-out" title="Zoom out">Zoom out</button>
+        </div>
+
+        <div class="cy-legend">
+            <h4>Status</h4>
+            <div class="legend-item"><div class="legend-dot" style="background:#58a6ff;"></div> Open</div>
+            <div class="legend-item"><div class="legend-dot" style="background:#3fb950;"></div> Supported</div>
+            <div class="legend-item"><div class="legend-dot" style="background:#f85149;"></div> Rejected</div>
+            <div class="legend-item"><div class="legend-dot" style="background:#d29922;"></div> Inconclusive</div>
+            <div class="legend-item"><div class="legend-dot" style="background:#bc8cff;"></div> Confirmed</div>
+        </div>
+        <div class="tree-status-legend" aria-label="Idea status legend">
+            <span><b>○</b> Not tested</span><span><b>✓</b> Looks likely</span><span><b>×</b> Ruled out</span><span><b>—</b> Unclear</span>
+        </div>
+    </section>
+
+    <!-- Side Panel -->
+    <aside class="side-panel" aria-label="Investigation panel">
+        <button type="button" class="inspector-close" id="inspector-close-btn" aria-label="Close inspector">×</button>
+        <div class="tabs" role="tablist">
+            <button class="tab-btn active" role="tab" aria-selected="true"  data-tab="detail"      id="tab-detail">Idea</button>
+            <button class="tab-btn"        role="tab" aria-selected="false" data-tab="evidence"    id="tab-evidence">Evidence</button>
+            <button class="tab-btn"        role="tab" aria-selected="false" data-tab="steps"       id="tab-steps">Activity</button>
+        </div>
+
+        <!-- Detail tab -->
+        <div class="tab-pane active" id="pane-detail">
+            <div class="no-selection">
+                <svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true" style="margin:0 auto 8px; display:block; opacity:0.3;">
+                    <circle cx="16" cy="16" r="12" stroke="currentColor" stroke-width="1.5" fill="none"/>
+                    <path d="M16 10v6M16 20h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+                <p>Click a node in the graph to inspect it.</p>
+            </div>
+        </div>
+
+        <!-- Evidence tab -->
+        <div class="tab-pane" id="pane-evidence">
+            <div class="no-selection"><p>Select a hypothesis node first.</p></div>
+        </div>
+
+        <!-- Steps tab -->
+        <div class="tab-pane" id="pane-steps">
+            <!-- Steps are bug-level, always shown -->
+            <div id="steps-list"></div>
+            <div class="inline-form" id="step-form-area">
+                <textarea id="step-action" rows="2" placeholder="Describe the investigation step you took…" class="form-group" style="margin:0; background:var(--bg-input); border:1px solid var(--border); border-radius:6px; padding:8px 12px; color:var(--text-primary); font-family:inherit; font-size:0.875rem; resize:none; outline:none;"></textarea>
+                <select id="step-hyp-select" style="background:var(--bg-input); border:1px solid var(--border); border-radius:6px; padding:8px 12px; color:var(--text-primary); font-family:inherit; font-size:0.875rem; outline:none;">
+                    <option value="">No linked hypothesis</option>
+                </select>
+                <button id="step-submit-btn" class="btn btn-primary" style="font-size:0.8125rem; padding:8px 12px; align-self:flex-end;">
+                    Log Step
+                </button>
+            </div>
+        </div>
+
+        <!-- Suggestions is opened from the toolbar in the same inspector slot. -->
+        <div class="tab-pane" id="pane-suggestions" role="tabpanel">
+            <div id="suggestions-list"></div>
+        </div>
+    </aside>
+</div>
+
+<div class="workspace-tour hidden" id="workspace-tour" role="dialog" aria-modal="true" aria-labelledby="tour-title">
+    <div class="workspace-tour-card">
+        <p id="tour-count" style="font-size:var(--text-xs); color:var(--ink-muted);"></p>
+        <h2 id="tour-title"></h2>
+        <p id="tour-copy"></p>
+        <div class="workspace-tour-actions">
+            <button type="button" class="btn btn-ghost btn-sm" id="tour-skip-btn">Skip</button>
+            <div><button type="button" class="btn btn-secondary btn-sm" id="tour-back-btn">Back</button> <button type="button" class="btn btn-primary btn-sm" id="tour-next-btn">Next</button></div>
+        </div>
+    </div>
+</div>
+
+<!-- Add Hypothesis Modal -->
+<div id="add-hyp-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="add-hyp-title">
+    <div class="modal">
+        <div class="modal-header">
+            <h2 id="add-hyp-title">Add an idea</h2>
+            <button class="modal-close" id="add-hyp-close" aria-label="Close"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M4.5 4.5L13.5 13.5M13.5 4.5L4.5 13.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+        </div>
+
+        <div id="add-hyp-alert" class="alert alert-error hidden" style="margin-bottom:14px;">
+            <span id="add-hyp-alert-msg"></span>
+        </div>
+
+        <div style="display:flex; gap:8px; margin-bottom:16px;">
+            <button class="btn btn-outline" id="mode-template-btn" style="flex:1; font-size:0.8rem;">From Template</button>
+            <button class="btn btn-ghost"   id="mode-custom-btn"   style="flex:1; font-size:0.8rem;">Custom Title</button>
+        </div>
+
+        <div id="template-section">
+            <div class="form-group">
+                <label for="hyp-template-select">Template</label>
+                <select id="hyp-template-select">
+                    <option value="">Loading templates…</option>
+                </select>
+            </div>
+        </div>
+
+        <div id="custom-section" style="display:none;">
+            <div class="form-group">
+                <label for="hyp-custom-title">Idea title</label>
+                <input id="hyp-custom-title" type="text" placeholder="Describe the idea…" />
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label for="hyp-parent-select">Parent idea (optional)</label>
+            <select id="hyp-parent-select">
+                <option value="">None (root)</option>
+            </select>
+        </div>
+
+        <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:8px;">
+            <button class="btn btn-outline" id="add-hyp-cancel">Cancel</button>
+            <button class="btn btn-primary" id="add-hyp-submit">Add an idea</button>
+        </div>
+    </div>
+</div>
+
+<!-- Add Evidence Modal -->
+<div id="add-ev-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="add-ev-title">
+    <div class="modal">
+        <div class="modal-header">
+            <h2 id="add-ev-title">Add Evidence</h2>
+            <button class="modal-close" id="add-ev-close" aria-label="Close"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M4.5 4.5L13.5 13.5M13.5 4.5L4.5 13.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+        </div>
+
+        <div id="add-ev-alert" class="alert alert-error hidden" style="margin-bottom:14px;">
+            <span id="add-ev-alert-msg"></span>
+        </div>
+
+        <div class="form-group">
+            <label for="ev-kind">Kind</label>
+            <select id="ev-kind">
+                <option value="TEST">TEST</option>
+                <option value="OBSERVATION">OBSERVATION</option>
+                <option value="LOG">LOG</option>
+            </select>
+        </div>
+
+        <div class="form-group">
+            <label for="ev-description">Description</label>
+            <textarea id="ev-description" rows="3" placeholder="What did you observe or test?"></textarea>
+        </div>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+            <div class="form-group">
+                <label for="ev-outcome">Outcome</label>
+                <select id="ev-outcome">
+                    <option value="SUPPORTS">SUPPORTS (+)</option>
+                    <option value="REFUTES">REFUTES (−)</option>
+                    <option value="NEUTRAL">NEUTRAL (0)</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="ev-strength">Strength (1–3)</label>
+                <select id="ev-strength">
+                    <option value="1">1 — Weak</option>
+                    <option value="2" selected>2 — Moderate</option>
+                    <option value="3">3 — Strong</option>
+                </select>
+            </div>
+        </div>
+
+        <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:8px;">
+            <button class="btn btn-outline" id="add-ev-cancel">Cancel</button>
+            <button class="btn btn-primary" id="add-ev-submit">Add Evidence</button>
+        </div>
+    </div>
+</div>
+
+<script type="module">
+import { requireAuth, apiGet, apiPost, apiPatch, formatDate, statusBadge } from '/js/api.js';
+import { initLayout } from '/js/layout.js';
+
+/* ──────────────────────────────────────────────────────────
+   Bootstrap
+   ────────────────────────────────────────────────────────── */
+const token = requireAuth();
+const bugId = new URLSearchParams(window.location.search).get('id');
+if (!bugId) window.location.replace('/bugs.html');
+// The shared layout supplies the existing accessible help drawer; its header
+// and footer are hidden by the full-canvas workspace stylesheet.
+initLayout({ activeNav: 'bugs' });
+try {
+    const savedUser = JSON.parse(localStorage.getItem('rc_user'));
+    document.getElementById('canvas-user').textContent = savedUser?.username || 'Account';
+} catch (e) {}
+
+document.getElementById('canvas-help-btn').addEventListener('click', () => {
+    document.getElementById('help-drawer-overlay')?.classList.remove('hidden');
+});
+document.getElementById('canvas-hint-dismiss').addEventListener('click', () => {
+    document.getElementById('canvas-hint').hidden = true;
+});
+
+document.getElementById('dismiss-next-step-btn').addEventListener('click', () => {
+    const banner = document.getElementById('next-step-banner');
+    if (banner) banner.hidden = true;
+    try { localStorage.setItem(`rc_next_step_hidden_${bugId}`, 'true'); } catch (e) {}
+});
+
+document.getElementById('case-tour-btn').addEventListener('click', () => {
+    startTour();
+});
+
+function showToast(message) {
+    document.querySelector('.workspace-toast')?.remove();
+    const toast = document.createElement('div');
+    toast.className = 'workspace-toast';
+    toast.setAttribute('role', 'status');
+    toast.textContent = message;
+    document.body.appendChild(toast);
+    setTimeout(() => toast.remove(), 4500);
+}
+
+// ── State ──────────────────────────────────────────────────
+let bug = null;
+let hypotheses = [];
+let allTemplates = [];
+let selectedHypId = null;
+let cy = null;
+let ideaView = 'tree';
+let tourStep = 0;
+
+const tourSteps = [
+    ['The investigation stage', 'This line shows where the investigation is: reported, investigating, resolved, or closed.'],
+    ['The tree of ideas', 'Each box is something that might be causing the bug. Select one to inspect it.'],
+    ['Suggestions', 'Open Suggestions to see ideas that match your error report and add the one that fits.'],
+    ['Record evidence', 'After testing an idea, record what you found. The evidence score helps you decide its status.'],
+    ['Status meanings', 'Each idea has both a word and an icon. Mark ideas as likely, ruled out, or unclear as you learn more.']
+];
+
+try {
+    ideaView = localStorage.getItem('rc_idea_view') === 'outline' ? 'outline' : 'tree';
+} catch (e) {}
+
+/* ──────────────────────────────────────────────────────────
+   Load bug + render
+   ────────────────────────────────────────────────────────── */
+async function loadBug() {
+    try {
+        bug = await apiGet(`/api/bugs/${bugId}`, token);
+        hypotheses = bug.hypotheses || [];
+        renderBugHeader();
+    } catch (err) {
+        console.error('Failed to load bug header:', err);
+        document.getElementById('bug-title').textContent = err.status === 404
+            ? 'Bug not found'
+            : 'Error loading bug';
+        return;
+    }
+
+    try {
+        renderGraph();
+    } catch (err) {
+        console.error('Failed to render graph:', err);
+    }
+
+    try {
+        await loadSteps();
+    } catch (err) {
+        console.error('Failed to load steps:', err);
+    }
+
+    try {
+        await loadSuggestions();
+    } catch (err) {
+        console.error('Failed to load suggestions:', err);
+    }
+
+    try {
+        if (localStorage.getItem('rc_workspace_tour_done') !== 'true') startTour();
+    } catch (e) {}
+}
+
+function startTour() {
+    tourStep = 0;
+    document.getElementById('workspace-tour').classList.remove('hidden');
+    renderTour();
+}
+
+function renderTour() {
+    const [title, copy] = tourSteps[tourStep];
+    document.getElementById('tour-count').textContent = `Step ${tourStep + 1} of ${tourSteps.length}`;
+    document.getElementById('tour-title').textContent = title;
+    document.getElementById('tour-copy').textContent = copy;
+    document.getElementById('tour-back-btn').disabled = tourStep === 0;
+    document.getElementById('tour-next-btn').textContent = tourStep === tourSteps.length - 1 ? 'Finish' : 'Next';
+}
+
+function finishTour() {
+    document.getElementById('workspace-tour').classList.add('hidden');
+    try { localStorage.setItem('rc_workspace_tour_done', 'true'); } catch (e) {}
+}
+
+document.getElementById('tour-next-btn').addEventListener('click', () => {
+    if (tourStep === tourSteps.length - 1) return finishTour();
+    tourStep++; renderTour();
+});
+document.getElementById('tour-back-btn').addEventListener('click', () => { if (tourStep > 0) { tourStep--; renderTour(); } });
+document.getElementById('tour-skip-btn').addEventListener('click', finishTour);
+document.addEventListener('keydown', event => { if (event.key === 'Escape') finishTour(); });
+
+function renderBugHeader() {
+    document.title = `${bug.title} – RootCause`;
+    document.getElementById('bug-title').textContent = bug.title;
+    document.getElementById('bug-meta').innerHTML = [
+        `<span>${escHtml(bug.category)}</span>`,
+        bug.error_code ? `<code style="font-family:'JetBrains Mono',monospace; font-size:0.75rem;">${escHtml(bug.error_code)}</code>` : '',
+        `<span>Reported ${formatDate(bug.created_at)}</span>`
+    ].filter(Boolean).join('');
+
+    const stage = document.getElementById('bug-status-area');
+    if (stage) stage.innerHTML = renderStageLine(bug.bug_status);
+    renderNextStep();
+}
+
+function renderStageLine(status) {
+    const stages = ['REPORTED', 'INVESTIGATING', 'RESOLVED', 'CLOSED'];
+    const current = Math.max(0, stages.indexOf(status));
+    const label = {
+        REPORTED: 'Reported',
+        INVESTIGATING: 'Investigating',
+        RESOLVED: 'Resolved',
+        CLOSED: 'Closed'
+    }[status] || 'Reported';
+
+    return `<span class="case-stage-segments" aria-hidden="true">${stages.map((_, index) =>
+        `<span class="case-stage-segment ${index <= current ? 'active' : ''}"></span>`
+    ).join('')}</span><span>${label}</span>`;
+}
+
+function renderNextStep() {
+    const banner = document.getElementById('next-step-banner');
+    const message = document.getElementById('next-step-message');
+    if (!banner || !message || !bug) return;
+
+    try {
+        if (localStorage.getItem(`rc_next_step_hidden_${bug.id}`) === 'true') {
+            banner.hidden = true;
+            return;
+        }
+    } catch (e) {}
+
+    const hasEvidence = hypotheses.some(h => Number(h.evidence_score) !== 0);
+    if (hypotheses.length === 0) {
+        message.textContent = 'Start by adding an idea. The Suggestions tab lists ideas that match your error.';
+    } else if (!hasEvidence) {
+        message.textContent = 'Pick an idea and record what you found. Even a small observation counts.';
+    } else {
+        message.textContent = 'Keep going: look at ideas marked Looks likely and add more specific ideas beneath them.';
+    }
+}
+
+/* ──────────────────────────────────────────────────────────
+   Cytoscape graph
+   ────────────────────────────────────────────────────────── */
+const STATUS_COLORS = {
+    OPEN:        '#5B6B73',
+    SUPPORTED:   '#2E7D4F',
+    REJECTED:    '#A63D32',
+    INCONCLUSIVE:'#4C5FA8',
+    CONFIRMED:   '#E0A526'
+};
+
+const STATUS_TINTS = {
+    OPEN: '#FFFFFF',
+    SUPPORTED: '#E2F1E8',
+    REJECTED: '#F6E4E1',
+    INCONCLUSIVE: '#E5E8F5',
+    CONFIRMED: '#FBF0D2'
+};
+
+const STATUS_LABELS = {
+    OPEN: '○  Not tested yet',
+    SUPPORTED: '✓  Looks likely',
+    REJECTED: '×  Ruled out',
+    INCONCLUSIVE: '—  Unclear',
+    CONFIRMED: '★  Root cause'
+};
+
+function buildCyElements(hyps) {
+    const nodes = hyps.map(h => ({
+        data: {
+            id:    String(h.id),
+            label: `${h.title}\n${STATUS_LABELS[h.hyp_status] || '○  Not tested yet'}`,
+            status: h.hyp_status,
+            score: h.evidence_score || 0,
+            template_id: h.template_id
+        }
+    }));
+
+    const edges = hyps
+        .filter(h => h.parent_id)
+        .map(h => ({
+            data: {
+                id:     `e-${h.id}`,
+                source: String(h.parent_id),
+                target: String(h.id)
+            }
+        }));
+
+    return [...nodes, ...edges];
+}
+
+function renderGraph() {
+    const emptyEl = document.getElementById('cy-empty');
+    if (!hypotheses || hypotheses.length === 0) {
+        if (emptyEl) emptyEl.classList.remove('hidden');
+        if (cy) { cy.destroy(); cy = null; }
+        renderOutline();
+        applyIdeaView();
+        return;
+    }
+    if (emptyEl) emptyEl.classList.add('hidden');
+
+    if (cy) cy.destroy();
+
+    cy = cytoscape({
+        container: document.getElementById('cy'),
+        elements:  buildCyElements(hypotheses),
+        layout: {
+            name: 'breadthfirst',
+            directed: true,
+            circle: false,
+            roots: hypotheses.filter(h => !h.parent_id).map(h => String(h.id)),
+            padding: 40,
+            spacingFactor: 1.4,
+            transform: (node, position) => ({ x: position.y, y: position.x }),
+            animate: true,
+            animationDuration: 400
+        },
+        style: [
+            {
+                selector: 'node',
+                style: {
+                    'background-color': (ele) => STATUS_TINTS[ele.data('status')] || '#FFFFFF',
+                    'background-opacity': 1,
+                    'border-color':    (ele) => STATUS_COLORS[ele.data('status')] || '#58a6ff',
+                    'border-width':    1.5,
+                    'label':           'data(label)',
+                    'text-valign':     'center',
+                    'text-halign':     'center',
+                    'color':           '#17242A',
+                    'font-size':       '15px',
+                    'font-family':     'Atkinson Hyperlegible, sans-serif',
+                    'font-weight':     '400',
+                    'text-wrap':       'wrap',
+                    'text-max-width':  '145px',
+                    'width':           '170px',
+                    'height':          '62px',
+                    'padding':         '8px',
+                    'shape':           'roundrectangle',
+                    'transition-property': 'background-color, border-color, background-opacity',
+                    'transition-duration': '200ms'
+                }
+            },
+            {
+                selector: 'node:selected',
+                style: {
+                    'border-width': 3,
+                    'border-color': '#14363F',
+                    'overlay-opacity': 0
+                }
+            },
+            {
+                selector: 'edge',
+                style: {
+                    'width': 1.5,
+                    'line-color': '#AAB8B2',
+                    'target-arrow-shape': 'none',
+                    'curve-style': 'taxi',
+                    'taxi-direction': 'rightward'
+                }
+            },
+            {
+                selector: '.has-evidence',
+                style: {
+                    'border-style': 'solid',
+                    'border-width': 2.5
+                }
+            }
+        ],
+        userPanningEnabled: true,
+        userZoomingEnabled: true,
+        boxSelectionEnabled: false,
+        autoungrabify: false
+    });
+
+    // Mark nodes with evidence
+    hypotheses.forEach(h => {
+        if (h.evidence_score !== 0) {
+            cy.getElementById(String(h.id)).addClass('has-evidence');
+        }
+    });
+
+    // Click handler
+    cy.on('tap', 'node', (evt) => {
+        const nodeId = parseInt(evt.target.id(), 10);
+        selectHypothesis(nodeId);
+    });
+
+    // Click on background deselects
+    cy.on('tap', (evt) => {
+        if (evt.target === cy) clearSelection();
+    });
+
+    renderOutline();
+    applyIdeaView();
+}
+
+function renderOutline() {
+    const outline = document.getElementById('tree-outline');
+    if (!outline) return;
+    const byParent = new Map();
+    hypotheses.forEach(h => {
+        const key = h.parent_id || 'root';
+        if (!byParent.has(key)) byParent.set(key, []);
+        byParent.get(key).push(h);
+    });
+
+    function branch(parentId) {
+        const children = byParent.get(parentId || 'root') || [];
+        if (!children.length) return '';
+        return `<ul class="outline-list">${children.map(h => `
+            <li class="outline-item">
+                <button type="button" class="outline-node status-${h.hyp_status} ${h.id === selectedHypId ? 'is-selected' : ''}" data-hyp-id="${h.id}">
+                    <span>${escHtml(h.title)}</span><span class="outline-status">${escHtml(STATUS_LABELS[h.hyp_status] || '')}</span>
+                </button>
+                ${branch(h.id)}
+            </li>`).join('')}</ul>`;
+    }
+
+    outline.innerHTML = hypotheses.length ? branch(null) : '';
+    outline.querySelectorAll('.outline-node').forEach(button => {
+        button.addEventListener('click', () => selectHypothesis(Number(button.dataset.hypId)));
+        button.addEventListener('keydown', (event) => {
+            const nodes = [...outline.querySelectorAll('.outline-node')];
+            const index = nodes.indexOf(button);
+            if (event.key === 'ArrowDown' && nodes[index + 1]) { event.preventDefault(); nodes[index + 1].focus(); }
+            if (event.key === 'ArrowUp' && nodes[index - 1]) { event.preventDefault(); nodes[index - 1].focus(); }
+        });
+    });
+}
+
+function applyIdeaView() {
+    const isOutline = ideaView === 'outline';
+    document.getElementById('cy').classList.toggle('outline-hidden', isOutline);
+    document.getElementById('tree-outline').classList.toggle('hidden', !isOutline);
+    document.getElementById('tree-view-btn').setAttribute('aria-pressed', String(!isOutline));
+    document.getElementById('outline-view-btn').setAttribute('aria-pressed', String(isOutline));
+    if (!isOutline && cy) cy.resize().fit(45);
+}
+
+// Graph Controls - bound once
+document.getElementById('cy-fit').addEventListener('click', () => { if (cy) cy.fit(40); });
+document.getElementById('cy-zoom-in').addEventListener('click', () => { if (cy) cy.zoom({ level: cy.zoom() * 1.25, renderedPosition: { x: cy.width()/2, y: cy.height()/2 } }); });
+document.getElementById('cy-zoom-out').addEventListener('click', () => { if (cy) cy.zoom({ level: cy.zoom() * 0.8, renderedPosition: { x: cy.width()/2, y: cy.height()/2 } }); });
+document.getElementById('tree-view-btn').addEventListener('click', () => {
+    ideaView = 'tree';
+    try { localStorage.setItem('rc_idea_view', ideaView); } catch (e) {}
+    applyIdeaView();
+});
+document.getElementById('map-expand-btn').addEventListener('click', () => {
+    const button = document.getElementById('map-expand-btn');
+    const expanded = document.body.classList.toggle('map-focus');
+    button.setAttribute('aria-pressed', String(expanded));
+    button.textContent = expanded ? 'Exit fullscreen' : 'Fullscreen map';
+    if (cy) requestAnimationFrame(() => cy.resize().fit(45));
+});
+document.getElementById('outline-view-btn').addEventListener('click', () => {
+    ideaView = 'outline';
+    try { localStorage.setItem('rc_idea_view', ideaView); } catch (e) {}
+    applyIdeaView();
+});
+const emptyAddBtn = document.getElementById('cy-empty-add-btn');
+if (emptyAddBtn) emptyAddBtn.addEventListener('click', openAddHypModal);
+
+document.getElementById('toolbar-add-idea').addEventListener('click', openAddHypModal);
+document.getElementById('toolbar-fit').addEventListener('click', () => { if (cy) cy.fit(100); });
+document.getElementById('toolbar-zoom-in').addEventListener('click', () => { if (cy) cy.zoom(cy.zoom() * 1.2); });
+document.getElementById('toolbar-zoom-out').addEventListener('click', () => { if (cy) cy.zoom(cy.zoom() * 0.8); });
+document.getElementById('toolbar-outline').addEventListener('click', () => document.getElementById('outline-view-btn').click());
+document.getElementById('toolbar-fullscreen').addEventListener('click', async () => {
+    if (!document.fullscreenElement) await document.documentElement.requestFullscreen?.();
+    else await document.exitFullscreen?.();
+});
+document.getElementById('fullscreen-exit-chip').addEventListener('click', () => document.exitFullscreen?.());
+document.addEventListener('fullscreenchange', () => {
+    document.body.classList.toggle('is-browser-fullscreen', Boolean(document.fullscreenElement));
+});
+
+/* ──────────────────────────────────────────────────────────
+   Node selection → side panel
+   ────────────────────────────────────────────────────────── */
+function selectHypothesis(hypId) {
+    selectedHypId = hypId;
+    const hyp = hypotheses.find(h => h.id === hypId);
+    if (!hyp) return;
+    document.body.classList.add('has-inspector');
+
+    if (cy) {
+        cy.$('node').unselect();
+        cy.getElementById(String(hypId)).select();
+    }
+
+    if (ideaView === 'outline') renderOutline();
+
+    activateTab('detail');
+    renderDetailPane(hyp);
+    renderEvidencePane(hyp);
+}
+
+function clearSelection() {
+    selectedHypId = null;
+    document.body.classList.remove('has-inspector');
+    document.getElementById('pane-detail').innerHTML = `
+        <div class="no-selection">
+            <svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true" style="margin:0 auto 8px; display:block; opacity:0.3;">
+                <circle cx="16" cy="16" r="12" stroke="currentColor" stroke-width="1.5" fill="none"/>
+                <path d="M16 10v6M16 20h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+            <p>Click a node in the graph to inspect it.</p>
+        </div>`;
+    document.getElementById('pane-evidence').innerHTML = '<div class="no-selection"><p>Select a hypothesis node first.</p></div>';
+    if (ideaView === 'outline') renderOutline();
+}
+
+function renderDetailPane(hyp) {
+    const allowed = ['OPEN','SUPPORTED','REJECTED','INCONCLUSIVE'];
+    const selectOptions = allowed
+        .filter(s => s !== hyp.hyp_status)
+        .map(s => `<option value="${s}">${s}</option>`).join('');
+
+    document.getElementById('pane-detail').innerHTML = `
+        <div class="hyp-detail">
+            <h3>${escHtml(hyp.title)}</h3>
+            ${hyp.hyp_description ? `<p>${escHtml(hyp.hyp_description)}</p>` : ''}
+        </div>
+
+        <div class="status-select-row">
+            <span style="font-size:0.8125rem; color:var(--text-secondary);">Status:</span>
+            ${statusBadge(hyp.hyp_status, 'hyp')}
+        </div>
+
+        <div class="form-group" style="margin-bottom:12px;">
+            <label for="hyp-status-select" style="font-size:0.75rem;">Change status</label>
+            <select id="hyp-status-select">
+                <option value="">— keep current —</option>
+                ${selectOptions}
+            </select>
+        </div>
+        <button id="update-status-btn" class="btn btn-outline" style="font-size:0.8125rem; width:100%; margin-bottom:16px;">
+            Update Status
+        </button>
+
+        ${hyp.recommendation ? `
+        <div style="font-size:0.8125rem; color:var(--text-secondary); background:var(--bg-elevated); padding:10px 12px; border-radius:6px; border:1px solid var(--border);">
+            <div style="font-size:0.6875rem; text-transform:uppercase; letter-spacing:0.4px; color:var(--text-muted); margin-bottom:4px;">Recommendation</div>
+            ${escHtml(hyp.recommendation)}
+        </div>` : ''}
+    `;
+
+    document.getElementById('update-status-btn').addEventListener('click', async () => {
+        const sel = document.getElementById('hyp-status-select');
+        const newStatus = sel.value;
+        if (!newStatus) return;
+
+        try {
+            const updated = await apiPatch(`/api/hypotheses/${hyp.id}`, token, { hyp_status: newStatus });
+            hyp.hyp_status = updated.hyp_status;
+            // Update the hypotheses array
+            const idx = hypotheses.findIndex(h => h.id === hyp.id);
+            if (idx !== -1) hypotheses[idx].hyp_status = updated.hyp_status;
+            // Refresh graph node colour
+            cy.getElementById(String(hyp.id)).data('status', updated.hyp_status);
+            cy.getElementById(String(hyp.id)).data('label', `${hyp.title}\n${STATUS_LABELS[updated.hyp_status]}`);
+            cy.getElementById(String(hyp.id)).style('background-color', STATUS_TINTS[updated.hyp_status]);
+            cy.getElementById(String(hyp.id)).style('border-color', STATUS_COLORS[updated.hyp_status]);
+            if (ideaView === 'outline') renderOutline();
+            renderDetailPane(hyp);
+        } catch (err) {
+            alert(err.message);
+        }
+    });
+}
+
+async function renderEvidencePane(hyp) {
+    document.getElementById('pane-evidence').innerHTML = '<div class="tab-empty">Loading…</div>';
+    try {
+        const data = await apiGet(`/api/hypotheses/${hyp.id}/evidence`, token);
+        const ev = data.evidence;
+        const score = data.score;
+
+        const scoreColor = score > 0 ? '#2E7D4F' : score < 0 ? '#A63D32' : '#5B6B73';
+        const barPct = Math.min(Math.abs(score) / 9 * 100, 100); // max 3 items * strength 3
+
+        let html = `
+            <div class="score-bar">
+                <div class="score-val" style="color:${scoreColor};">${score >= 0 ? '+' : ''}${score}</div>
+                <div class="score-track">
+                    <div class="score-fill" style="width:${barPct}%; background:${scoreColor};"></div>
+                </div>
+                <span style="font-size:0.75rem; color:var(--text-muted);">${score > 0 ? 'evidence mostly points to this idea' : score < 0 ? 'evidence mostly points away' : 'evidence is balanced'}</span>
+            </div>`;
+
+        if (ev.length === 0) {
+            html += `<div class="tab-empty">No evidence yet. Add what you tried and what happened.</div>`;
+        } else {
+            ev.forEach(item => {
+                const ocCls = { SUPPORTS: 'ev-outcome-supports', REFUTES: 'ev-outcome-refutes', NEUTRAL: 'ev-outcome-neutral' }[item.outcome];
+                html += `
+                    <div class="evidence-item">
+                        <div class="ev-header">
+                            <span class="ev-kind">${{ TEST: 'Test', OBSERVATION: 'Observation', LOG: 'Log' }[item.kind] || item.kind}</span>
+                            <span class="${ocCls}" style="font-size:0.75rem; font-weight:600;">${{ SUPPORTS: 'Points to this idea', REFUTES: 'Points away', NEUTRAL: 'Neutral' }[item.outcome]} · ${{ 1: 'Weak', 2: 'Moderate', 3: 'Strong' }[item.strength]}</span>
+                        </div>
+                        <div style="color:var(--text-secondary); font-size:0.8125rem;">${escHtml(item.description)}</div>
+                    </div>`;
+            });
+        }
+
+        html += `
+            <button class="btn btn-outline" style="width:100%; margin-top:8px; font-size:0.8125rem;" id="open-ev-modal-btn">
+                Add evidence
+            </button>`;
+
+        document.getElementById('pane-evidence').innerHTML = html;
+        document.getElementById('open-ev-modal-btn').addEventListener('click', () => openEvModal(hyp.id));
+    } catch (err) {
+        document.getElementById('pane-evidence').innerHTML = `<div class="tab-empty" style="color:var(--red);">${err.message}</div>`;
+    }
+}
+
+/* ──────────────────────────────────────────────────────────
+   Steps tab
+   ────────────────────────────────────────────────────────── */
+async function loadSteps() {
+    try {
+        const steps = await apiGet(`/api/bugs/${bugId}/steps`, token);
+        const listEl = document.getElementById('steps-list');
+
+        if (steps.length === 0) {
+            listEl.innerHTML = '<div class="tab-empty">No steps logged yet.</div>';
+        } else {
+            listEl.innerHTML = steps.map(s => `
+                <div class="step-item">
+                    <div>${escHtml(s.action)}</div>
+                    <div class="step-meta">
+                        ${s.hypothesis_title ? `<span style="color:var(--accent);">${escHtml(s.hypothesis_title)}</span> · ` : ''}
+                        ${formatDate(s.created_at)}
+                    </div>
+                </div>`).join('');
+        }
+
+        // Populate linked-hypothesis select
+        const sel = document.getElementById('step-hyp-select');
+        hypotheses.forEach(h => {
+            const opt = document.createElement('option');
+            opt.value = h.id;
+            opt.textContent = h.title;
+            sel.appendChild(opt);
+        });
+    } catch (err) {
+        document.getElementById('steps-list').innerHTML = `<div class="tab-empty" style="color:var(--red);">${err.message}</div>`;
+    }
+}
+
+document.getElementById('step-submit-btn').addEventListener('click', async () => {
+    const action = document.getElementById('step-action').value.trim();
+    if (!action) { alert('Please enter an action description.'); return; }
+
+    const hypSel = document.getElementById('step-hyp-select').value;
+    const body = { action };
+    if (hypSel) body.hypothesis_id = parseInt(hypSel, 10);
+
+    try {
+        await apiPost(`/api/bugs/${bugId}/steps`, token, body);
+        document.getElementById('step-action').value = '';
+        document.getElementById('step-hyp-select').value = '';
+        await loadSteps();
+    } catch (err) {
+        alert(err.message);
+    }
+});
+
+/* ──────────────────────────────────────────────────────────
+   Suggestions tab
+   ────────────────────────────────────────────────────────── */
+async function loadSuggestions() {
+    try {
+        const suggestions = await apiGet(`/api/bugs/${bugId}/suggestions`, token);
+        const listEl = document.getElementById('suggestions-list');
+        const count = document.getElementById('suggestion-count');
+        if (count) count.textContent = suggestions.length;
+
+        if (suggestions.length === 0) {
+            listEl.innerHTML = `<div class="tab-empty">No suggestions available.<br>All relevant templates are already on this bug.</div>`;
+            return;
+        }
+
+        listEl.innerHTML = `
+            <p style="font-size:0.75rem; color:var(--text-muted); margin-bottom:10px;">
+                Each idea is suggested because it matches part of your report.
+            </p>
+            <div style="display:flex; flex-direction:column; gap:8px;">
+                ${suggestions.map(s => `
+                    <button class="suggestion-chip" data-template-id="${s.template.id}" title="${escHtml(formatSuggestionReason(s.reasons))}">
+                        <span>${escHtml(s.template.title)}<br><small>${escHtml(formatSuggestionReason(s.reasons))}</small></span>
+                        <span class="chip-score">Add</span>
+                    </button>`).join('')}
+            </div>`;
+
+        listEl.querySelectorAll('.suggestion-chip').forEach(chip => {
+            chip.addEventListener('click', async () => {
+                const templateId = parseInt(chip.dataset.templateId, 10);
+                chip.disabled = true;
+                chip.innerHTML += ' <span class="spinner" style="width:12px;height:12px;border-width:1.5px;"></span>';
+                try {
+                    await apiPost(`/api/bugs/${bugId}/hypotheses`, token, { template_id: templateId });
+                    bug = await apiGet(`/api/bugs/${bugId}`, token);
+                    hypotheses = bug.hypotheses || [];
+                    renderGraph();
+                    loadSuggestions();
+                } catch (err) {
+                    alert(err.message);
+                    chip.disabled = false;
+                    chip.innerHTML = chip.innerHTML.replace(/<span class="spinner".*?<\/span>/, '');
+                }
+            });
+        });
+    } catch (err) {
+        document.getElementById('suggestions-list').innerHTML = `<div class="tab-empty" style="color:var(--red);">${err.message}</div>`;
+    }
+}
+
+function formatSuggestionReason(reasons = []) {
+    const reason = reasons[0];
+    if (!reason) return 'Usual starting point for this kind of bug';
+    const field = { error_code: 'error code', error_message: 'error message', category: 'problem category' }[reason.match_field] || reason.match_field;
+    return `Matches ${field} ${reason.match_value}`;
+}
+
+/* ──────────────────────────────────────────────────────────
+   Add Hypothesis Modal
+   ────────────────────────────────────────────────────────── */
+let hypMode = 'template'; // 'template' | 'custom'
+
+async function openAddHypModal() {
+    document.getElementById('add-hyp-modal').classList.remove('hidden');
+    document.getElementById('add-hyp-alert').classList.add('hidden');
+
+    // Load templates if not yet loaded
+    if (allTemplates.length === 0) {
+        try {
+            allTemplates = await apiGet('/api/templates', token);
+        } catch (e) { /* ignore */ }
+    }
+
+    const tSel = document.getElementById('hyp-template-select');
+    tSel.innerHTML = '<option value="">Select template…</option>';
+    allTemplates.forEach(t => {
+        const opt = document.createElement('option');
+        opt.value = t.id;
+        opt.textContent = t.title + (t.domain ? ` (${t.domain})` : '');
+        tSel.appendChild(opt);
+    });
+
+    // Populate parent select
+    const pSel = document.getElementById('hyp-parent-select');
+    pSel.innerHTML = '<option value="">None (root)</option>';
+    hypotheses.forEach(h => {
+        const opt = document.createElement('option');
+        opt.value = h.id;
+        opt.textContent = h.title;
+        pSel.appendChild(opt);
+    });
+
+    setHypMode('template');
+}
+
+function setHypMode(mode) {
+    hypMode = mode;
+    document.getElementById('template-section').style.display = mode === 'template' ? 'block' : 'none';
+    document.getElementById('custom-section').style.display   = mode === 'custom'   ? 'block' : 'none';
+    document.getElementById('mode-template-btn').className = 'btn ' + (mode === 'template' ? 'btn-outline' : 'btn-ghost');
+    document.getElementById('mode-custom-btn').className   = 'btn ' + (mode === 'custom'   ? 'btn-outline' : 'btn-ghost');
+}
+
+document.getElementById('add-hypothesis-btn').addEventListener('click', openAddHypModal);
+document.getElementById('add-hyp-close').addEventListener('click', () => document.getElementById('add-hyp-modal').classList.add('hidden'));
+document.getElementById('add-hyp-cancel').addEventListener('click', () => document.getElementById('add-hyp-modal').classList.add('hidden'));
+document.getElementById('mode-template-btn').addEventListener('click', () => setHypMode('template'));
+document.getElementById('mode-custom-btn').addEventListener('click', () => setHypMode('custom'));
+
+document.getElementById('add-hyp-submit').addEventListener('click', async () => {
+    const alertEl = document.getElementById('add-hyp-alert');
+    const alertMsg = document.getElementById('add-hyp-alert-msg');
+    alertEl.classList.add('hidden');
+
+    const parentVal = document.getElementById('hyp-parent-select').value;
+    const body = {};
+    if (parentVal) body.parent_id = parseInt(parentVal, 10);
+
+    if (hypMode === 'template') {
+        const tVal = document.getElementById('hyp-template-select').value;
+        if (!tVal) { alertMsg.textContent = 'Select a template.'; alertEl.classList.remove('hidden'); return; }
+        body.template_id = parseInt(tVal, 10);
+    } else {
+        const title = document.getElementById('hyp-custom-title').value.trim();
+        if (!title) { alertMsg.textContent = 'Enter a hypothesis title.'; alertEl.classList.remove('hidden'); return; }
+        body.title = title;
+    }
+
+    const submitBtn = document.getElementById('add-hyp-submit');
+    submitBtn.disabled = true;
+    submitBtn.innerHTML = '<span class="spinner"></span>';
+
+    try {
+        await apiPost(`/api/bugs/${bugId}/hypotheses`, token, body);
+        document.getElementById('add-hyp-modal').classList.add('hidden');
+        bug = await apiGet(`/api/bugs/${bugId}`, token);
+        hypotheses = bug.hypotheses || [];
+        renderGraph();
+        loadSuggestions();
+    } catch (err) {
+        alertMsg.textContent = err.message;
+        alertEl.classList.remove('hidden');
+    } finally {
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = 'Add an idea';
+    }
+});
+
+/* ──────────────────────────────────────────────────────────
+   Add Evidence Modal
+   ────────────────────────────────────────────────────────── */
+let currentEvHypId = null;
+
+function openEvModal(hypId) {
+    currentEvHypId = hypId;
+    document.getElementById('add-ev-modal').classList.remove('hidden');
+    document.getElementById('add-ev-alert').classList.add('hidden');
+    try {
+        document.getElementById('ev-description').value = localStorage.getItem(`rc_evidence_draft_${hypId}`) || '';
+    } catch (e) {
+        document.getElementById('ev-description').value = '';
+    }
+}
+
+document.getElementById('ev-description').addEventListener('input', event => {
+    if (!currentEvHypId) return;
+    try { localStorage.setItem(`rc_evidence_draft_${currentEvHypId}`, event.target.value); } catch (e) {}
+});
+
+document.getElementById('add-ev-close').addEventListener('click', () => document.getElementById('add-ev-modal').classList.add('hidden'));
+document.getElementById('add-ev-cancel').addEventListener('click', () => document.getElementById('add-ev-modal').classList.add('hidden'));
+
+document.getElementById('add-ev-submit').addEventListener('click', async () => {
+    const alertEl  = document.getElementById('add-ev-alert');
+    const alertMsg = document.getElementById('add-ev-alert-msg');
+    alertEl.classList.add('hidden');
+
+    const body = {
+        kind:        document.getElementById('ev-kind').value,
+        description: document.getElementById('ev-description').value.trim(),
+        outcome:     document.getElementById('ev-outcome').value,
+        strength:    parseInt(document.getElementById('ev-strength').value, 10)
+    };
+
+    if (!body.description) {
+        alertMsg.textContent = 'Description is required.';
+        alertEl.classList.remove('hidden');
+        return;
+    }
+
+    const submitBtn = document.getElementById('add-ev-submit');
+    submitBtn.disabled = true;
+    submitBtn.innerHTML = '<span class="spinner"></span>';
+
+    try {
+        await apiPost(`/api/hypotheses/${currentEvHypId}/evidence`, token, body);
+        document.getElementById('add-ev-modal').classList.add('hidden');
+        try { localStorage.removeItem(`rc_evidence_draft_${currentEvHypId}`); } catch (e) {}
+
+        // Refresh evidence pane
+        const hyp = hypotheses.find(h => h.id === currentEvHypId);
+        if (hyp) {
+            // Reload bug to get updated scores
+            bug = await apiGet(`/api/bugs/${bugId}`, token);
+            hypotheses = bug.hypotheses || [];
+            const freshHyp = hypotheses.find(h => h.id === currentEvHypId);
+            if (freshHyp) renderEvidencePane(freshHyp);
+            // Update node mark
+            if (freshHyp && freshHyp.evidence_score !== 0) {
+                cy.getElementById(String(freshHyp.id)).addClass('has-evidence');
+            }
+            if (freshHyp) showToast(`Evidence added. ${freshHyp.title} now has updated evidence.`);
+        }
+    } catch (err) {
+        alertMsg.textContent = err.message;
+        alertEl.classList.remove('hidden');
+    } finally {
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = 'Add Evidence';
+    }
+});
+
+/* ──────────────────────────────────────────────────────────
+   Tab switching
+   ────────────────────────────────────────────────────────── */
+function activateTab(tabName) {
+    document.querySelectorAll('.tab-btn').forEach(b => {
+        const isActive = b.dataset.tab === tabName;
+        b.classList.toggle('active', isActive);
+        b.setAttribute('aria-selected', isActive);
+    });
+    document.querySelectorAll('.tab-pane').forEach(p => {
+        p.classList.toggle('active', p.id === `pane-${tabName}`);
+    });
+}
+
+document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+        activateTab(btn.dataset.tab);
+        if (btn.dataset.tab === 'evidence' && selectedHypId) {
+            const hyp = hypotheses.find(h => h.id === selectedHypId);
+            if (hyp) renderEvidencePane(hyp);
+        }
+    });
+});
+
+document.getElementById('inspector-close-btn').addEventListener('click', clearSelection);
+document.getElementById('toolbar-suggestions').addEventListener('click', () => {
+    document.body.classList.add('has-inspector');
+    activateTab('suggestions');
+});
+document.getElementById('toolbar-activity').addEventListener('click', () => {
+    document.body.classList.add('has-inspector');
+    activateTab('steps');
+});
+document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && document.body.classList.contains('has-inspector')) clearSelection();
+});
+
+/* ──────────────────────────────────────────────────────────
+   Helpers
+   ────────────────────────────────────────────────────────── */
+function escHtml(str) {
+    return String(str ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+/* ─── Init ──────────────────────────────────────────────── */
+loadBug();
+</script>
+</body>
+</html>

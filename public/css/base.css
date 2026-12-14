@@ -1,0 +1,170 @@
+/* ─── Self-Hosted Font Declarations ───────────────────────────────── */
+@font-face {
+    font-family: 'Spectral';
+    font-style: normal;
+    font-weight: 500;
+    font-display: swap;
+    src: url('/fonts/Spectral-500-normal.woff2') format('woff2');
+}
+
+@font-face {
+    font-family: 'Spectral';
+    font-style: italic;
+    font-weight: 500;
+    font-display: swap;
+    src: url('/fonts/Spectral-500-italic.woff2') format('woff2');
+}
+
+@font-face {
+    font-family: 'Spectral';
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+    src: url('/fonts/Spectral-600-normal.woff2') format('woff2');
+}
+
+@font-face {
+    font-family: 'Spectral';
+    font-style: italic;
+    font-weight: 600;
+    font-display: swap;
+    src: url('/fonts/Spectral-600-italic.woff2') format('woff2');
+}
+
+@font-face {
+    font-family: 'Atkinson Hyperlegible';
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url('/fonts/AtkinsonHyperlegible-400-normal.woff2') format('woff2');
+}
+
+@font-face {
+    font-family: 'Atkinson Hyperlegible';
+    font-style: italic;
+    font-weight: 400;
+    font-display: swap;
+    src: url('/fonts/AtkinsonHyperlegible-400-italic.woff2') format('woff2');
+}
+
+@font-face {
+    font-family: 'Atkinson Hyperlegible';
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+    src: url('/fonts/AtkinsonHyperlegible-700-normal.woff2') format('woff2');
+}
+
+@font-face {
+    font-family: 'Atkinson Hyperlegible';
+    font-style: italic;
+    font-weight: 700;
+    font-display: swap;
+    src: url('/fonts/AtkinsonHyperlegible-700-italic.woff2') format('woff2');
+}
+
+/* ─── Reset & Base Elements ───────────────────────────────────────── */
+*, *::before, *::after {
+    box-sizing: border-box;
+}
+
+html {
+    font-size: 17px;
+    -webkit-text-size-adjust: 100%;
+    color-scheme: light;
+    overflow-x: hidden;
+    width: 100%;
+}
+
+body {
+    margin: 0;
+    padding: 0;
+    background-color: var(--ground);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: var(--text-base);
+    line-height: var(--leading-base);
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow-x: hidden;
+    width: 100%;
+    overflow-wrap: break-word;
+    word-wrap: break-word;
+}
+
+/* ─── Typography Rules ────────────────────────────────────────────── */
+h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-serif);
+    font-weight: 600;
+    color: var(--spruce);
+    line-height: var(--leading-tight);
+    margin-top: 0;
+    margin-bottom: 0.5em;
+    text-align: left;
+    text-transform: none; /* Sentence case everywhere, no all-caps */
+}
+
+h1 { font-size: var(--text-2xl); }
+h2 { font-size: var(--text-xl); }
+h3 { font-size: var(--text-lg); }
+h4 { font-size: var(--text-md); }
+h5, h6 { font-size: var(--text-base); }
+
+p {
+    margin-top: 0;
+    margin-bottom: 1em;
+    max-width: var(--measure); /* Max 66 characters per line */
+    overflow-wrap: break-word;
+}
+
+a {
+    color: var(--spruce);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    transition: color 150ms ease;
+}
+
+a:hover {
+    color: var(--spruce-hover);
+}
+
+/* Only real code, error messages, and error codes use monospace */
+code, pre, kbd, samp {
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 0.15em 0.4em;
+    color: var(--ink);
+}
+
+pre {
+    padding: 12px 16px;
+    overflow-x: auto;
+    line-height: 1.5;
+}
+
+pre code {
+    background: transparent;
+    border: none;
+    padding: 0;
+}
+
+/* ─── Accessible Focus Indicators ─────────────────────────────────── */
+*:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset);
+}
+
+/* ─── Reduced Motion ──────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}
