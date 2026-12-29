@@ -1,9 +1,15 @@
 import pool from "./db.js";
-
+import authRoutes from "./routes/auth.js";
+import bugsRoutes from "./routes/bugs.js"
 import express from "express";
+import cookieParser from "cookie-parser";
+
 const app = express();
 
+app.use(cookieParser());
 app.use(express.json());
+app.use("/api/auth", authRoutes);
+app.use("/api/bugs", bugsRoutes);
 
 app.get("/api/templates", async (req, res, next) => {
     const templates = await pool.query(`
@@ -23,3 +29,5 @@ app.get("/api/templates", async (req, res, next) => {
 app.listen(3000, () => {
     console.log("Server is listening on port: 3000");
 });
+
+// app.use -- middlewares
